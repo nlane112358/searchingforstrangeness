@@ -1,0 +1,193 @@
+# Standalone CI checks runnable on GitHub-hosted Ubuntu runners.
+#
+# Full `mrb` / `ubana` builds require CVMFS (/cvmfs/uboone.opensciencegrid.org),
+# the MicroBooNE SL7 Apptainer container, Fermilab UPS products, `ubana`
+# v08_00_00_92, and sibling `redk2nu`, so they cannot run on standard
+# GitHub-hosted runners. This workflow validates everything that does not
+# depend on CVMFS: the standalone C++17 image/inference boundary sources, the
+# IASP v2 / IAOK v1 C++ <-> Python wire protocol, Python runtime syntax and
+# non-PyTorch imports, shell script syntax, and campaign XML well-formedness.
+
+name: Build & Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    name: Standalone C++17, Python, Shell & XML
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python check dependencies
+        run: python -m pip install --no-cache-dir numpy
+
+      - name: Compile standalone C++17 runtime sources
+        run: |
+          set -euo pipefail
+          shim_dir="${RUNNER_TEMP}/larcoreobj_shim"
+          obj_dir="${RUNNER_TEMP}/cpp_obj"
+          mkdir -p "${shim_dir}/larcoreobj/SimpleTypesAndConstants" "${obj_dir}"
+
+          # Minimal stand-in for larcoreobj's geo::View_t enum; the full
+          # LArSoft header is only available inside the MicroBooNE container.
+          cat > "${shim_dir}/larcoreobj/SimpleTypesAndConstants/geo_types.h" <<'EOF'
+          #ifndef GEO_TYPES_SHIM_H
+          #define GEO_TYPES_SHIM_H
+          namespace geo {
+          enum View_t { kU = 0, kV = 1, kW = 2, kUnknown = -1 };
+          }
+          #endif
+          EOF
+
+          for src in \
+            ImagePipeline/ImageFeaturesValidation.cc \
+            ImagePipeline/InferencePlaneTriplet.cc \
+            ImagePipeline/InferenceProtocol.cc \
+            ImagePipeline/InferenceProcess.cc
+          do
+            g++ -std=c++17 -Wall -Wextra -Werror \
+              -I. -I"${shim_dir}" \
+              -c "${src}" \
+              -o "${obj_dir}/$(basename "${src}").o"
+          done
+
+      - name: Run C++ / Python IASP v2 & IAOK v1 round-trip test
+        run: |
+          set -euo pipefail
+          shim_dir="${RUNNER_TEMP}/larcoreobj_shim"
+          obj_dir="${RUNNER_TEMP}/cpp_obj"
+          work_dir="${RUNNER_TEMP}/protocol_roundtrip"
+          mkdir -p "${work_dir}"
+
+          cat > "${work_dir}/roundtrip.cc" <<'EOF'
+          #include "ImagePipeline/InferencePlaneTriplet.h"
+          #include "ImagePipeline/InferenceProtocol.h"
+          #include "Products/ImageFeatures.h"
+
+          #include <cmath>
+          #include <cstdint>
+          #include <iostream>
+          #include <string>
+          #include <vector>
+
+          namespace {
+          image::ImageFeatures makePlane(geo::View_t view, int32_t row, int32_t col, float adc) {
+              image::ImageFeatures plane;
+              plane.view = static_cast<int>(view);
+              plane.width = 4U;
+              plane.height = 4U;
+              plane.hit_count = 1U;
+              plane.origin_x = 0.f;
+              plane.origin_y = 0.f;
+              plane.pixel_w = 1.f;
+              plane.pixel_h = 1.f;
+              plane.vertex_row = row;
+              plane.vertex_col = col;
+              plane.feature_dim = image::kImageFeatureDimension;
+              plane.coords = {row, col};
+              plane.features = {adc, 1.f};
+              return plane;
+          }
+          } // namespace
+
+          int main(int argc, char **argv) {
+              if (argc != 3) {
+                  return 2;
+              }
+              const std::string mode = argv[1];
+              const std::string path = argv[2];
+              if (mode == "write") {
+                  // Intentionally out of order to verify canonical U/V/W sorting.
+                  std::vector<image::ImageFeatures> planes{
+                      makePlane(geo::kW, 2, 3, 4.5f),
+                      makePlane(geo::kU, 0, 1, 2.5f),
+                      makePlane(geo::kV, 1, 2, 3.5f),
+                  };
+                  image::ValidatedPlaneTriplet triplet(planes);
+                  image::InferenceProtocol::writeRequest(path, triplet);
+                  return 0;
+              }
+              if (mode == "read") {
+                  const auto scores = image::InferenceProtocol::readResult(path);
+                  if (scores.size() != 2U ||
+                      std::fabs(scores[0] - (-0.25f)) > 1e-6f ||
+                      std::fabs(scores[1] - 1.75f) > 1e-6f) {
+                      std::cerr << "Unexpected IAOK v1 payload\n";
+                      return 1;
+                  }
+                  return 0;
+              }
+              return 2;
+          }
+          EOF
+
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread \
+            -I. -I"${shim_dir}" \
+            "${work_dir}/roundtrip.cc" "${obj_dir}"/*.o \
+            -o "${work_dir}/roundtrip"
+
+          "${work_dir}/roundtrip" write "${work_dir}/request.iasp"
+
+          PYTHONDONTWRITEBYTECODE=1 python - "${work_dir}" <<'EOF'
+          import sys
+          from pathlib import Path
+          import numpy as np
+
+          sys.path.insert(0, "runtime/inference")
+          from protocol import read_sparse_request, write_results
+
+          work_dir = Path(sys.argv[1])
+          req = read_sparse_request(
+              work_dir / "request.iasp",
+              expected_planes=3,
+              expected_height=4,
+              expected_width=4,
+          )
+          assert req.feature_dim == 2
+          assert np.array_equal(req.planes[0].coordinates, np.array([0, 1], dtype="<i4"))
+          assert np.array_equal(req.planes[1].coordinates, np.array([1, 2], dtype="<i4"))
+          assert np.array_equal(req.planes[2].coordinates, np.array([2, 3], dtype="<i4"))
+          assert np.allclose(req.planes[0].features, np.array([2.5, 1.0], dtype="<f4"))
+          assert np.allclose(req.planes[1].features, np.array([3.5, 1.0], dtype="<f4"))
+          assert np.allclose(req.planes[2].features, np.array([4.5, 1.0], dtype="<f4"))
+          write_results(work_dir / "result.iaok", [-0.25, 1.75])
+          EOF
+
+          "${work_dir}/roundtrip" read "${work_dir}/result.iaok"
+
+      - name: Check Python runtime syntax and pure imports
+        run: |
+          set -euo pipefail
+          python -m py_compile runtime/inference/*.py
+          PYTHONDONTWRITEBYTECODE=1 python -c '
+          import sys
+          sys.path.insert(0, "runtime/inference")
+          import inference_config, preprocessing, protocol
+          '
+
+      - name: Check shell script syntax
+        run: bash -n describe-definitions.sh scripts/*.sh runtime/scripts/*.sh
+
+      - name: Validate campaign XML well-formedness
+        run: |
+          set -euo pipefail
+          if ! command -v xmllint >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libxml2-utils
+          fi
+          xmllint --noout xml/*.xml
