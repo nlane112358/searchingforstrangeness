@@ -1,139 +1,80 @@
 # searchingforstrangeness
 
-This repository contains the MicroBooNE strangeness-analysis code used inside a
-`ubana` development area. It provides event-selection modules, analysis tools,
-imaging and inference producers, FHiCL job configuration, and helper scripts
-for local and grid processing.
+<p align="center">
+  <img src="https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white" alt="C++17" />
+  <img src="https://img.shields.io/badge/LArSoft-ubana%20v08__00__00__92-0284c7" alt="LArSoft ubana v08_00_00_92" />
+  <img src="https://img.shields.io/badge/NuMI-Runs%201%E2%80%935%20%7C%20FHC%20%26%20RHC-16a34a" alt="NuMI Runs 1–5 | FHC &amp; RHC" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="License: MIT" /></a>
+</p>
 
-## Documentation map
+**MicroBooNE NuMI Strangeness Selection, Sparse Multi-Plane Imaging Pipeline, and Isolated Sparse-CNN Inference Runtime — Built for `ubana` / LArSoft.**
 
-The top-level documents are intentionally split by purpose:
+`searchingforstrangeness` is an analysis package inside a MicroBooNE `ubana` MRB development area. It turns reconstructed `art` events into neutrino-centred and full-detector `512 × 512` sparse `U/V/W` readout planes (`image::ImageFeatures`), executes multi-view `MinkowskiEngine` inference across an isolated subprocess boundary (`IASP v2` / `IAOK v1`), and writes `EventSelectionFilter` and `SubRun` analysis `TTree`s across NuMI Runs 1–5 (FHC and RHC) for both local `lar` jobs and `project.py` grid campaigns.
 
-- `README.md`: This file. It is a short overview of the repository, where the
-  main entry points live, and which document to read next.
-- `INSTALL.md`: Setup and build instructions for a `ubana`/MRB development area.
-- `USAGE.md`: How to run the checked-in jobs, use the helper scripts, and submit
-  the shipped grid workflow.
-- `SAMPLES.md`: Good-runs SAM definition mappings and creation commands across
-  runs.
-- `LICENSE`: MIT licensing terms for the repository.
-- `scripts/README.md`: Dataset naming, SAM-definition helpers, and
-  sample-management notes.
-- `reference/`: Extensionless reference copies of external batch-tool scripts
-  kept in a format that is easy for LLM and text-ingestion tooling to read.
+---
 
-Project-authored documentation, diagnostics, comments, and identifiers use
-British English. Names owned by external APIs, data formats, legal titles,
-and verbatim files under `reference/` retain their upstream spellings.
+## Architecture & Process Boundary
 
-## Requirements
+1. **Event Selection, Analysis Tools & Sparse Imaging (`ImagePipeline/`, `SelectionTools/`, `AnalysisTools/`, `Products/`):**
+   `ImageProducer` (`ImageProducer_module.cc`) applies `runtime/detector/badchannels.txt`, centres neutrino slices via `image::ImageCentring`, projects hits onto `512 × 512` planes via `image::ImageWindowGeometry`, labels truth pixels with the 16-class `image::SemanticClassifier`, and emits `imageprod:CroppedWindow` and `imageprod:FullWindow` collections of `image::ImageFeatures`. `EventSelectionFilter` (`EventSelectionFilter_module.cc`) runs `selection::NeutrinoSelection` and modular `analysis::AnalysisToolBase` tools (`DefaultAnalysis`, `SignalAnalysis`, `EventWeightAnalysis`, `ImageAnalysis`, `TruthAnalysis`), writing `TFileService` analysis files (`nu_selection.root`, `nu_selection_data.root`, `fullchain_nuselection_hist.root`) with `*_slim` variants when skipping inference.
+2. **Isolated Sparse-CNN Inference Runtime (`InferenceProducer` + `runtime/inference/`):**
+   To keep PyTorch and `MinkowskiEngine` outside the C++17 `art` process, `InferenceProducer` (`InferenceProducer_module.cc`) validates a `U/V/W` `image::ValidatedPlaneTriplet` and spawns `runtime/scripts/inference_wrapper.sh` → `runtime/inference/infer_bin.py` via `posix_spawnp` (`image::InferenceProcess`). The parent and child exchange binary `IASP v2` requests and `IAOK v1` results (`image::InferenceProtocol` / `protocol.py`), running `SparseResNet2D` (`tiny`/`small`/`base`/`wide`) and `MultiViewSetClassifier` (`ViewAttentionPool` over `(u, v, w)` views) with `runtime/models/mink_binary/checkpoint_step0010000.pt`, and publishing `image::InferencePredictions` and `image::InferenceMetrics`.
+3. **FHiCL Workflows, Grid Campaigns & Bookkeeping (`job/`, `xml/`, `scripts/`):**
+   Production and development entry points under `job/` and `job/dev/` compose `run_redk2nu_{fhc,rhc}.fcl` (from sibling `ubana/redk2nu`), `run_imageprod.fcl`, `run_inferenceprod.fcl`, `run_nuselection*.fcl`, and `run_fullchain*.fcl`. Staged `project.py` campaign XMLs live in `xml/numi_run{1_fhc,2a_fhc,2b_rhc,3b_rhc,4a_rhc,4b_rhc,4c_fhc,4d_fhc,5_fhc}_campaign.xml` (legacy XMLs are archived under `reference/legacy_xml/`), alongside SAM-definition helpers in `scripts/` and `describe-definitions.sh`.
 
-The package assumes a working MicroBooNE/LArSoft environment with:
+> **Note (Run 1 FHC):** `xml/numi_run1_fhc_campaign.xml` is the active test campaign and currently includes `beam`, `dirt`, `strangeness`, and `ext` only; `ext` is treated as FHC-era by temporary convention until a stricter filter definition is introduced, and that campaign skips inference, stopping at `imageprod -> run_nuselection_*_slim`.
 
-- access to the MicroBooNE container and CVMFS products;
-- an MRB development area;
-- a checkout of `ubana`;
-- standard tools such as `mrb`, `lar`, `samweb`, `hadd`, and `project.py`.
+---
 
-This is not a standalone generic package with a portable configure-and-install
-workflow. It is meant to be built and used from the expected `ubana` context.
+## Quickstart
 
-## Repository layout
+This is not a standalone package: it requires a MicroBooNE/LArSoft container, CVMFS products, an MRB area (`e17:prof`), and a `ubana` checkout (`tags/v08_00_00_92`) with sibling `redk2nu`. See [INSTALL.md](INSTALL.md) for the full GPVM setup sequence.
 
-- `AnalysisTools/`: analysis tool implementations
-- `SelectionTools/`: event-selection tool implementations
-- `Helpers/`: shared utilities and helper classes
-- `ImagePipeline/`: image-production and inference support
-- `Products/`: `art` product definitions
-- `job/`: standard production FHiCL files
-- `job/dev/`: development and debugging FHiCL files
-- `scripts/`: helper scripts and operational notes
-- `xml/`: grid job XML configurations
-- `runtime/`: model checkpoints, detector data, and inference helpers
-- `reference/`: LLM-friendly plain-text reference copies of batch tools
+### 1. Clone & Build Inside `ubana`
 
-## Checked-in entry points
+```bash
+# Inside srcs/ubana/ubana of a configured MCC9 MRB area (see INSTALL.md)
+git clone https://github.com/njlane314/searchingforstrangeness.git
+cd searchingforstrangeness
 
-The main top-level job configurations are:
+# Enable only searchingforstrangeness and redk2nu in srcs/ubana/ubana/CMakeLists.txt,
+# then build with mrb (or the local checkout helpers .setup.sh and .build.sh)
+source .setup.sh
+source .build.sh
+```
 
-- `run_redk2nu_fhc.fcl` (from the sibling `ubana` `redk2nu` package)
-- `run_redk2nu_rhc.fcl` (from the sibling `ubana` `redk2nu` package)
-- `job/run_nuselection.fcl`
-- `job/run_nuselection_data.fcl`
-- `job/run_nuselection_slim.fcl`
-- `job/run_nuselection_data_slim.fcl`
-- `job/run_nuselection_slim_oldflux_rw.fcl`
-- `job/run_imageprod.fcl`
-- `job/run_inferenceprod.fcl`
-- `job/run_fullchain.fcl`
-- `job/run_fullchain_data.fcl`
-- `job/run_fullchain_oldflux_rw.fcl`
-- `job/run_fullchain_slim.fcl`
-- `job/run_fullchain_slim_oldflux_rw.fcl`
+### 2. Local Jobs, Validation & Grid Submission
 
-The main development configurations are:
+Run jobs from the repository root so relative `runtime/` paths (such as `runtime/detector/badchannels.txt` and `runtime/models/mink_binary/checkpoint_step0010000.pt`) resolve cleanly.
 
-- `job/dev/flux/run_imageprod_dev.fcl`
-- `job/dev/flux/run_imageprod_oldflux_rw_dev.fcl`
-- `job/dev/run_imageprod_data_dev.fcl`
-- `job/dev/run_stage_sel_dev.fcl`
-- `job/dev/run_stage_fullchain_dev.fcl`
-- `job/dev/flux/run_local_ntuple_dev.fcl`
-- `job/dev/flux/run_local_ntuple_oldflux_dev.fcl`
-- `job/dev/numi_fhc_run1_dev.xml`
+```bash
+# 1. Single-process full chain (imageprod -> inferenceprod -> nuselection)
+lar -c job/run_fullchain.fcl -s reco_input.root
 
-Standalone `redk2nu` and `EventWeight` debugging now uses the upstream FHiCL
-entry points directly through `.local.sh`, for example `run_redk2nu_fhc.fcl`
-and `run_eventweight_microboone_sept24_numi_fhc.fcl`.
+# 2. Staged local execution (image production, inference, or slim selection)
+lar -c job/run_imageprod.fcl -s reco_input.root
+lar -c job/run_inferenceprod.fcl -s imageprod_output.root
+lar -c job/run_nuselection_slim.fcl -s imageprod_output.root
 
-The main grid-submission XML configurations are:
+# 3. Dev campaign validation and SAM-definition inspection (see USAGE.md)
+./scripts/validate-campaign.sh --workflow mc
+./scripts/campaign-jobs.sh
+./describe-definitions.sh
 
-- `xml/numi_run1_fhc_campaign.xml`
-- `xml/numi_run2a_fhc_campaign.xml`
-- `xml/numi_run2b_rhc_campaign.xml`
-- `xml/numi_run3b_rhc_campaign.xml`
-- `xml/numi_run4a_rhc_campaign.xml`
-- `xml/numi_run4b_rhc_campaign.xml`
-- `xml/numi_run4c_fhc_campaign.xml`
-- `xml/numi_run4d_fhc_campaign.xml`
-- `xml/numi_run5_fhc_campaign.xml`
+# 4. Submit and monitor a staged grid campaign (after refreshing tarball with ./.tar.sh)
+project.py --xml xml/numi_run1_fhc_campaign.xml --stage beam --submit
+project.py --xml xml/numi_run1_fhc_campaign.xml --stage beam --check
+```
 
-Older XMLs were archived under `reference/legacy_xml/` so `xml/` only contains
-the current staged campaign entry points.
+---
 
-For Run 1, `xml/numi_run1_fhc_campaign.xml` is the active test campaign and
-only carries the overlay beam MC, dirt MC, dedicated strangeness MC, and the
-checked-in Run 1 EXT surface. The current EXT surface is still being treated
-as a Run 1 FHC-era sample by temporary convention until a stricter FHC-period
-filter definition is introduced. That test campaign also skips inference and
-stops at `imageprod -> nuselection_*_slim`.
+## Documentation
 
-The repository root also contains helper scripts commonly used during local
-work:
+- [INSTALL.md](INSTALL.md): GPVM container, MRB area, minimal `ubana` `CMakeLists.txt`, and build steps.
+- [USAGE.md](USAGE.md): Production and `job/dev/` FHiCL entry points, local `.local.sh` workflows, outputs, and grid submission.
+- [SAMPLES.md](SAMPLES.md): Good-runs SAM-definition mappings and creation commands across runs.
+- [scripts/README.md](scripts/README.md): Source SAM definitions, shard-pair tooling, and campaign-counting helpers.
+- `reference/`: Archived legacy XMLs (`reference/legacy_xml/`) and plain-text copies of external batch tools.
+- [LICENSE](LICENSE): MIT License terms.
 
-- `.container.sh`
-- `.setup.sh`
-- `.build.sh`
-- `.tar.sh`
-
-Several checked-in FHiCL files use relative paths under `runtime/`. In normal
-use, run jobs from the repository top directory so those paths resolve
-correctly.
-
-## Suggested reading order
-
-1. Read `INSTALL.md` to set up the development area and build the package.
-2. Read `USAGE.md` to run local jobs or grid workflows.
-3. Read `scripts/README.md` and `SAMPLES.md` when working with sample
-   definitions or dataset bookkeeping.
-4. Read `LICENSE` for the repository terms.
-
-## Licence
-
-This repository is distributed under the MIT License. See `LICENSE`.
-
-## End
-
-The repository is documented as a working analysis package rather than as a
-generic software distribution. The operational details live in `INSTALL.md` and
-`USAGE.md`; this file is only the front page.
+Project-authored documentation, diagnostics, comments, and identifiers use British English; upstream API names, data formats, legal titles, and verbatim files under `reference/` keep their original spellings.
