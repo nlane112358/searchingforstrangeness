@@ -32,15 +32,13 @@ Example collection-plane (`W`) rasterised event displays from the MicroBooNE sig
 
 ### Signal Sample — Run 6981, Subrun 33, Event 1681
 
-| Collection `W` plane |
-| :---: |
-| <img src="assets/microboone-signal-event-r6981-s33-e1681-w.png" alt="Signal event 1681 (run 6981, subrun 33) — collection W plane" width="520" /> |
+<p align="center"><strong>Collection <code>W</code> plane</strong></p>
+<p align="center"><img src="assets/microboone-signal-event-r6981-s33-e1681-w.png" alt="Signal event 1681 (run 6981, subrun 33) — collection W plane" width="520" /></p>
 
 ### Background Sample — Run 6991, Subrun 58, Event 2937
 
-| Collection `W` plane |
-| :---: |
-| <img src="assets/microboone-background-event-r6991-s58-e2937-w.png" alt="Background event 2937 (run 6991, subrun 58) — collection W plane" width="520" /> |
+<p align="center"><strong>Collection <code>W</code> plane</strong></p>
+<p align="center"><img src="assets/microboone-background-event-r6991-s58-e2937-w.png" alt="Background event 2937 (run 6991, subrun 58) — collection W plane" width="520" /></p>
 
 ---
 
