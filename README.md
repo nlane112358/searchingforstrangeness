@@ -28,19 +28,19 @@
 
 ## Rasterised Event Displays
 
-Example three-plane (`U`, `V`, and collection `W`) rasterised event displays from the MicroBooNE signal and background samples. In each view, the horizontal axis is local wire coordinate and the vertical axis is local drift coordinate.
+Example collection-plane (`W`) rasterised event displays from the MicroBooNE signal and background samples. In each view, the horizontal axis is local wire coordinate and the vertical axis is local drift coordinate.
 
 ### Signal Sample — Run 6981, Subrun 33, Event 1681
 
-| `U` induction plane | `V` induction plane | Collection `W` plane |
-| :---: | :---: | :---: |
-| <img src="assets/microboone-signal-event-r6981-s33-e1681-u.png" alt="Signal event 1681 (run 6981, subrun 33) — U induction plane" width="260" /> | <img src="assets/microboone-signal-event-r6981-s33-e1681-v.png" alt="Signal event 1681 (run 6981, subrun 33) — V induction plane" width="260" /> | <img src="assets/microboone-signal-event-r6981-s33-e1681-w.png" alt="Signal event 1681 (run 6981, subrun 33) — collection W plane" width="260" /> |
+| Collection `W` plane |
+| :---: |
+| <img src="assets/microboone-signal-event-r6981-s33-e1681-w.png" alt="Signal event 1681 (run 6981, subrun 33) — collection W plane" width="520" /> |
 
 ### Background Sample — Run 6991, Subrun 58, Event 2937
 
-| `U` induction plane | `V` induction plane | Collection `W` plane |
-| :---: | :---: | :---: |
-| <img src="assets/microboone-background-event-r6991-s58-e2937-u.png" alt="Background event 2937 (run 6991, subrun 58) — U induction plane" width="260" /> | <img src="assets/microboone-background-event-r6991-s58-e2937-v.png" alt="Background event 2937 (run 6991, subrun 58) — V induction plane" width="260" /> | <img src="assets/microboone-background-event-r6991-s58-e2937-w.png" alt="Background event 2937 (run 6991, subrun 58) — collection W plane" width="260" /> |
+| Collection `W` plane |
+| :---: |
+| <img src="assets/microboone-background-event-r6991-s58-e2937-w.png" alt="Background event 2937 (run 6991, subrun 58) — collection W plane" width="520" /> |
 
 ---
 
